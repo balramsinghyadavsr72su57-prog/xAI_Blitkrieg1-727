@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Interactive Physics Portal</title>
+    <!-- Tailwind CSS for styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- KaTeX for rendering equations -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.js"></script>
+</head>
+<body class="bg-slate-900 text-slate-100 font-sans min-h-screen flex flex-col">
+
+    <!-- Header Navigation -->
+    <header class="border-b border-slate-800 bg-slate-950/80 backdrop-blur sticky top-0 z-50">
+        <div class="max-w-7xl mx-auto px-6 py-4 flex items-center justify-between">
+            <h1 class="text-xl font-bold bg-gradient-to-r from-cyan-400 to-indigo-500 bg-clip-text text-transparent">
+                Physics Portal
+            </h1>
+            <nav class="flex space-x-2" id="nav-tabs">
+                <button onclick="switchTab('gravity')" class="tab-btn px-4 py-2 rounded-lg text-sm font-medium bg-indigo-600 text-white" id="tab-gravity">Gravity</button>
+                <button onclick="switchTab('quantum')" class="tab-btn px-4 py-2 rounded-lg text-sm font-medium text-slate-400 hover:text-white hover:bg-slate-800" id="tab-quantum">Quantum</button>
+                <button onclick="switchTab('thermo')" class="tab-btn px-4 py-2 rounded-lg text-sm font-medium text-slate-400 hover:text-white hover:bg-slate-800" id="tab-thermo">Thermodynamics</button>
+            </nav>
+        </div>
+    </header>
+
+    <!-- Main Content Area -->
+    <main class="max-w-7xl mx-auto px-6 py-8 flex-1 grid grid-cols-1 lg:grid-cols-3 gap-8">
+        
+        <!-- Left Column: Wikipedia Info & Equations -->
+        <section class="lg:col-span-1 space-y-6">
+            <div class="bg-slate-800/50 border border-slate-700/50 rounded-xl p-6">
+                <h2 class="text-xs font-semibold tracking-wider text-indigo-400 uppercase mb-2">Wikipedia Abstract</h2>
+                <h3 id="wiki-title" class="text-2xl font-bold mb-3 text-white">Loading...</h3>
+                <p id="wiki-extract" class="text-sm text-slate-300 leading-relaxed">Fetching live summary...</p>
+            </div>
+
+            <div class="bg-slate-800/50 border border-slate-700/50 rounded-xl p-6">
+                <h2 class="text-xs font-semibold tracking-wider text-cyan-400 uppercase mb-3">Core Equation</h2>
+                <div id="equation-container" class="text-center py-4 bg-slate-900/60 rounded-lg text-lg text-indigo-200"></div>
+                <p id="equation-caption" class="text-xs text-slate-400 mt-3 text-center"></p>
+            </div>
+        </section>
+
+        <!-- Right Column: Interactive Simulation -->
+        <section class="lg:col-span-2 bg-slate-800/50 border border-slate-700/50 rounded-xl p-6 flex flex-col">
+            <div class="flex items-center justify-between mb-4">
+                <h2 id="sim-title" class="text-lg font-semibold text-white">Orbital Mechanics Simulation</h2>
+                <button onclick="resetSimulation()" class="text-xs bg-slate-700 hover:bg-slate-600 px-3 py-1.5 rounded text-slate-200 transition">Reset State</button>
+            </div>
+
+            <!-- Canvas Container -->
+            <div class="relative w-full h-96 bg-slate-950 rounded-lg overflow-hidden border border-slate-800 flex-1">
+                <canvas id="simCanvas" class="w-full h-full"></canvas>
+            </div>
+
+            <!-- Controls -->
+            <div class="grid grid-cols-2 gap-4 mt-6">
+                <div>
+                    <label class="block text-xs font-medium text-slate-400 mb-1" id="param1-label">Mass Ratio</label>
+                    <input type="range" id="param1" min="10" max="200" value="80" class="w-full accent-indigo-500">
+                </div>
+                <div>
+                    <label class="block text-xs font-medium text-slate-400 mb-1" id="param2-label">Initial Velocity</label>
+                    <input type="range" id="param2" min="1" max="10" value="5" class="w-full accent-cyan-500">
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <script>
+        // Topic Configurations
+        const topics = {
+            gravity: {
+                wikiKey: "General_relativity",
+                title: "Gravitational Orbit",
+                equation: "G_{\\mu\\nu} + \\Lambda g_{\\mu\\nu} = \\frac{8\\pi G}{c^4} T_{\\mu\\nu}",
+                caption: "Einstein's Field Equations describing gravity as spacetime curvature.",
+                param1: "Central Mass",
+                param2: "Orbital Speed"
+            },
+            quantum: {
+                wikiKey: "Quantum_mechanics",
+                title: "Wave Function Packet",
+                equation: "i\\hbar \\frac{\\partial}{\\partial t}\\Psi = \\hat{H}\\Psi",
+                caption: "The Schrödinger Equation governing quantum probability amplitudes.",
+                param1: "Wavelength",
+                param2: "Wave Speed"
+            },
+            thermo: {
+                wikiKey: "Second_law_of_thermodynamics",
+                title: "Particle Thermal Motion",
+                equation: "S = k_B \\ln \\Omega",
+                caption: "Boltzmann's entropy formula connecting microstates to entropy.",
+                param1: "Temperature",
+                param2: "Particle Count"
+            }
+        };
+
+        let currentTopic = 'gravity';
+        const canvas = document.getElementById('simCanvas');
+        const ctx = canvas.getContext('2d');
+        let animationFrameId;
+
+        // Resize Canvas dynamically
+        function resizeCanvas() {
+            canvas.width = canvas.offsetWidth;
+            canvas.height = canvas.offsetHeight;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        // Switch Dashboards
+        async function switchTab(topicKey) {
+            currentTopic = topicKey;
+            
+            // UI Tab updates
+            document.querySelectorAll('.tab-btn').forEach(btn => {
+                btn.className = "tab-btn px-4 py-2 rounded-lg text-sm font-medium text-slate-400 hover:text-white hover:bg-slate-800";
+            });
+            document.getElementById(`tab-${topicKey}`).className = "tab-btn px-4 py-2 rounded-lg text-sm font-medium bg-indigo-600 text-white";
+
+            const data = topics[topicKey];
+            document.getElementById('sim-title').innerText = data.title;
+            document.getElementById('param1-label').innerText = data.param1;
+            document.getElementById('param2-label').innerText = data.param2;
+            document.getElementById('equation-caption').innerText = data.caption;
+
+            // Render LaTeX Equation
+            katex.render(data.equation, document.getElementById('equation-container'), { throwOnError: false });
+
+            // Fetch Wikipedia Summary
+            fetchWikiData(data.wikiKey);
+
+            // Restart Simulation
+            resetSimulation();
+        }
+
+        // Wikipedia API Call
+        async function fetchWikiData(wikiKey) {
+            const titleEl = document.getElementById('wiki-title');
+            const extractEl = document.getElementById('wiki-extract');
+            titleEl.innerText = "Loading...";
+            extractEl.innerText = "Connecting to Wikipedia API...";
+
+            try {
+                const res = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${wikiKey}`);
+                const json = await res.json();
+                titleEl.innerText = json.title;
+                extractEl.innerText = json.extract;
+            } catch (err) {
+                titleEl.innerText = "Error Loading Data";
+                extractEl.innerText = "Could not reach Wikipedia endpoints.";
+            }
+        }
+
+        // Simulation Loop
+        let t = 0;
+        let particles = [];
+
+        function resetSimulation() {
+            t = 0;
+            particles = [];
+            const p2Val = parseInt(document.getElementById('param2').value);
+
+            if (currentTopic === 'thermo') {
+                for (let i = 0; i < p2Val * 15; i++) {
+                    particles.push({
+                        x: Math.random() * canvas.width,
+                        y: Math.random() * canvas.height,
+                        vx: (Math.random() - 0.5) * 4,
+                        vy: (Math.random() - 0.5) * 4
+                    });
+                }
+            }
+        }
+
+        function draw() {
+            ctx.fillStyle = 'rgba(3, 7, 18, 0.3)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            const p1 = parseInt(document.getElementById('param1').value);
+            const p2 = parseInt(document.getElementById('param2').value);
+
+            if (currentTopic === 'gravity') {
+                const cx = canvas.width / 2;
+                const cy = canvas.height / 2;
+                
+                // Central Sun
+                ctx.beginPath();
+                ctx.arc(cx, cy, p1 / 5, 0, Math.PI * 2);
+                ctx.fillStyle = '#f59e0b';
+                ctx.shadowBlur = 15;
+                ctx.shadowColor = '#f59e0b';
+                ctx.fill();
+                ctx.shadowBlur = 0;
+
+                // Orbiting Planet
+                const r = 100;
+                const speed = (p2 / 100);
+                t += speed;
+                const px = cx + Math.cos(t) * r;
+                const py = cy + Math.sin(t) * (r * 0.6);
+
+                ctx.beginPath();
+                ctx.arc(px, py, 8, 0, Math.PI * 2);
+                ctx.fillStyle = '#38bdf8';
+                ctx.fill();
+
+            } else if (currentTopic === 'quantum') {
+                // Wavepacket visualization
+                ctx.beginPath();
+                ctx.strokeStyle = '#818cf8';
+                ctx.lineWidth = 2;
+                t += p2 / 50;
+
+                for (let x = 0; x < canvas.width; x += 2) {
+                    const gaussian = Math.exp(-Math.pow((x - canvas.width/2)/60, 2));
+                    const wave = Math.sin((x / (p1/5)) - t);
+                    const y = (canvas.height / 2) + (gaussian * wave * 80);
+                    if (x === 0) ctx.moveTo(x, y);
+                    else ctx.lineTo(x, y);
+                }
+                ctx.stroke();
+
+            } else if (currentTopic === 'thermo') {
+                // Ideal gas particles
+                const speedMult = p1 / 50;
+                ctx.fillStyle = '#f43f5e';
+                particles.forEach(p => {
+                    p.x += p.vx * speedMult;
+                    p.y += p.vy * speedMult;
+
+                    if (p.x < 0 || p.x > canvas.width) p.vx *= -1;
+                    if (p.y < 0 || p.y > canvas.height) p.vy *= -1;
+
+                    ctx.beginPath();
+                    ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
+                    ctx.fill();
+                });
+            }
+
+            animationFrameId = requestAnimationFrame(draw);
+        }
+
+        // Initialize First View
+        switchTab('gravity');
+        draw();
+    </script>
+</body>
+</html>
